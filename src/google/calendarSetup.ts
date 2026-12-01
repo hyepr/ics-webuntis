@@ -1,0 +1,105 @@
+import { calendar_v3, google } from "googleapis";
+import type { OAuth2Client } from "google-auth-library";
+import { getCachedCalendarId, setCachedCalendarId } from "./auth";
+import { resolveColorHex } from "./colors";
+
+function calendarClient(auth: OAuth2Client): calendar_v3.Calendar {
+  return google.calendar({ version: "v3", auth });
+}
+
+/*
+ * Finds the dedicated sync calendar for this user by name, creating it if it
+ * doesn't exist yet. The ID is cached in the user's token file so repeated
+ * runs don't create duplicates even if the calendar gets renamed later.
+ */
+export async function ensureCalendar(
+  auth: OAuth2Client,
+  friendlyName: string,
+  calendarName: string,
+  timezone: string,
+): Promise<string> {
+  const cached = getCachedCalendarId(friendlyName);
+  const cal = calendarClient(auth);
+
+  if (cached) {
+    try {
+      await cal.calendars.get({ calendarId: cached });
+      return cached;
+    } catch {
+      // Cached calendar no longer exists (e.g. deleted by hand) - fall through and recreate
+    }
+  }
+
+  const list = await cal.calendarList.list();
+  const existing = list.data.items?.find((c) => c.summary === calendarName);
+  if (existing?.id) {
+    setCachedCalendarId(friendlyName, existing.id);
+    return existing.id;
+  }
+
+  const created = await cal.calendars.insert({
+    requestBody: { summary: calendarName, timeZone: timezone },
+  });
+  const id = created.data.id;
+  if (!id) throw new Error("Google Calendar did not return an ID for the created calendar");
+
+  setCachedCalendarId(friendlyName, id);
+  return id;
+}
+
+/*
+ * Ensures every subject in `subjectColors` has a matching Calendar Label on
+ * the given calendar (RFC: labelProperties.eventLabels, see
+ * https://developers.google.com/workspace/calendar/api/guides/labels).
+ * Labels supersede the legacy 11-color colorId and support arbitrary hex
+ * colors. Only adds missing labels, never removes or renames existing ones,
+ * so manual edits in the Calendar UI are preserved.
+ *
+ * Returns a map of normalized subject identifier -> labelId.
+ */
+export async function ensureSubjectLabels(
+  auth: OAuth2Client,
+  calendarId: string,
+  subjectColors: Record<string, string> | undefined,
+): Promise<Record<string, string>> {
+  const cal = calendarClient(auth);
+  const current = await cal.calendars.get({ calendarId });
+  const existingLabels = current.data.labelProperties?.eventLabels ?? [];
+
+  const labelIdBySubject: Record<string, string> = {};
+  const byId = new Map(existingLabels.map((l) => [l.id, l]));
+
+  for (const label of existingLabels) {
+    if (label.id?.startsWith("subj-")) {
+      labelIdBySubject[label.id.slice("subj-".length)] = label.id!;
+    }
+  }
+
+  const newLabels: calendar_v3.Schema$EventLabel[] = [];
+  for (const [subject, color] of Object.entries(subjectColors ?? {})) {
+    const normalized = subject.trim().toLowerCase();
+    if (labelIdBySubject[normalized]) continue;
+
+    const hex = resolveColorHex(color);
+    if (!hex) continue;
+
+    const labelId = `subj-${normalized}`;
+    if (byId.has(labelId)) continue; // defensive, shouldn't happen
+
+    newLabels.push({ id: labelId, name: subject, backgroundColor: hex });
+    labelIdBySubject[normalized] = labelId;
+  }
+
+  if (newLabels.length === 0) return labelIdBySubject;
+
+  await cal.calendars.update({
+    calendarId,
+    requestBody: {
+      labelProperties: {
+        eventLabels: [...existingLabels, ...newLabels],
+      },
+    },
+  });
+
+  return labelIdBySubject;
+}

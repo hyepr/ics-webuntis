@@ -8,8 +8,12 @@ services:
             - NODE_ENV=development
             - PORT=7464
             - CONFIG_FILE=/app/config.json
+            - GOOGLE_CREDENTIALS_FILE=/app/google-credentials.json
+            - GOOGLE_TOKENS_DIR=/app/google-tokens
         volumes:
             - ./dev-config.json:/app/config.json:ro
+            - ./google-credentials.json:/app/google-credentials.json:ro
+            - ./google-tokens:/app/google-tokens
         ports:
             - "7464:7464"
         restart: unless-stopped

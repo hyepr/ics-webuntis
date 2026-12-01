@@ -1,13 +1,21 @@
 services:
     webuntis-timetable:
-        image: nlion/ics-webuntis:latest
+        # Built from this repo, not the upstream nlion/ics-webuntis image: this
+        # fork has diverged (native Google Calendar sync instead of an ICS feed)
+        build:
+            context: .
+            dockerfile: Dockerfile
         container_name: webuntis-timetable
         environment:
             - NODE_ENV=production
             - PORT=7464
             - CONFIG_FILE=/app/config.json
+            - GOOGLE_CREDENTIALS_FILE=/app/google-credentials.json
+            - GOOGLE_TOKENS_DIR=/app/google-tokens
         volumes:
-            - ./dev-config.json:/app/config.json:ro
+            - ./config.json:/app/config.json:ro
+            - ./google-credentials.json:/app/google-credentials.json:ro
+            - ./google-tokens:/app/google-tokens
         ports:
             - "7464:7464"
         restart: unless-stopped

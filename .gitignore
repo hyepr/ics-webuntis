@@ -9,3 +9,5 @@ node_modules
 npm-debug.log*
 config.json
 mise.toml
+google-credentials.json
+google-tokens/

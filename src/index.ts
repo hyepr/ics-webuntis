@@ -1,295 +1,91 @@
 import express from "express";
-import i18nextMiddleware from "i18next-http-middleware";
-import { TFunction } from "i18next";
 import i18next from "./i18n";
 import { configManager } from "./config";
-import {
-    fetchTimetable,
-    fetchHolidays,
-    fetchExams,
-    fetchHomework,
-} from "./webuntis";
-import { generateBreakLessons } from "./breaks";
-import { lessonsToIcs } from "./ics";
-import { CacheHandler } from "./cacheHandler";
-import { Lesson, User } from "./types";
-import { normalizeSubjects } from "./utils";
+import { syncUserCalendar } from "./google/sync";
 import accessHandler from "./accessHandler";
+import { User } from "./types";
 
-const CANCELLED_DISPLAY_VALUES: NonNullable<User["cancelledDisplay"]>[] = [
-    "hide",
-    "mark",
-    "show",
-];
+/*
+ * Normalized to midnight so the range is day-granular and reproducible
+ * regardless of what time of day the sync happens to run - WebUntis-side
+ * fetches only ever look at the Y/M/D components anyway, but Google's
+ * events.list (google/sync.ts), used to diff against existing events, is
+ * instant-precise, so a leaked time-of-day there would make that window
+ * drift and could exclude events right at the edge of the range from the
+ * diff. google/sync.ts additionally pads its own events.list call by a day
+ * on each side, so `endDate` here stays an inclusive day bound, consistent
+ * with how fetchTimetable/fetchHolidays/generateBreakLessons already treat it.
+ */
+function getDateRange(): { startDate: Date; endDate: Date } {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const startDate = new Date(today);
+  startDate.setDate(today.getDate() - configManager.config.daysBefore);
+  const endDate = new Date(today);
+  endDate.setDate(today.getDate() + configManager.config.daysAfter);
+  return { startDate, endDate };
+}
+
+async function syncOne(user: User) {
+  const t = i18next.getFixedT(user.language || "de");
+  const { startDate, endDate } = getDateRange();
+  const timezone = configManager.config.timezone || "Europe/Berlin";
+  const result = await syncUserCalendar(user, startDate, endDate, timezone, t);
+  console.log(
+    `[sync] ${result.friendlyName}: +${result.inserted} ~${result.updated} -${result.deleted} =${result.unchanged}`,
+  );
+  return result;
+}
+
+async function syncAll() {
+  // Users are fully independent (separate WebUntis accounts, separate Google
+  // calendars), so there's nothing to serialize them on.
+  await Promise.all(
+    configManager.config.users.map(async (user) => {
+      try {
+        await syncOne(user);
+      } catch (err: any) {
+        if (err?.notAuthorized) {
+          console.warn(`[sync] Skipping ${user.friendlyName}: ${err.message}`);
+        } else {
+          console.error(`[sync] Failed for ${user.friendlyName}:`, err);
+        }
+      }
+    }),
+  );
+}
 
 async function main() {
-    await configManager.init();
-    console.log(`Loaded config from ${configManager.configPath}`);
+  await configManager.init();
+  console.log(`Loaded config from ${configManager.configPath}`);
 
-    const app = express();
+  const app = express();
 
-    app.use(i18nextMiddleware.handle(i18next));
+  app.get("/health", (_req, res) => res.json({ status: "ok" }));
 
-    const icsCache = new CacheHandler(configManager.config.cacheDuration);
+  // Manual trigger for one user, e.g. for debugging or a cron-less first run
+  app.get("/sync/:name", accessHandler, async (req, res) => {
+    const name = String(req.params.name).toLowerCase();
+    const user = configManager.config.users.find((u) => u.friendlyName.toLowerCase() === name);
+    if (!user) return res.status(404).json({ error: "user not found" });
 
-    function sendIcs(res: express.Response, filename: string, ics: string) {
-        const safeFilename = filename.replace(/[^a-z0-9-_]/gi, "_");
-        return res
-            .setHeader("Content-Type", "text/calendar")
-            .setHeader(
-                "Content-Disposition",
-                `attachment; filename="${safeFilename}.ics"`,
-            )
-            .send(ics);
+    try {
+      const result = await syncOne(user);
+      res.json(result);
+    } catch (err: any) {
+      res.status(err?.notAuthorized ? 401 : 500).json({
+        error: err?.message ?? "sync failed",
+      });
     }
+  });
 
-    function normalizeParam(param: string | string[] | undefined): string {
-        if (!param) return "";
+  const PORT = Number(process.env.PORT) || 7464;
+  app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
 
-        if (Array.isArray(param)) {
-            return param[0]?.trim().toLowerCase() ?? "";
-        }
-
-        return param.trim().toLowerCase();
-    }
-
-    function resolveCancelledDisplay(
-        raw: unknown,
-        userDefault: User["cancelledDisplay"] | undefined,
-    ): NonNullable<User["cancelledDisplay"]> {
-        if (
-            typeof raw === "string" &&
-            (CANCELLED_DISPLAY_VALUES as string[]).includes(raw)
-        ) {
-            return raw as NonNullable<User["cancelledDisplay"]>;
-        }
-        return userDefault || "mark";
-    }
-
-    function getDateRange(): { startDate: Date; endDate: Date } {
-        const today = new Date();
-        const startDate = new Date(today);
-        startDate.setDate(today.getDate() - configManager.config.daysBefore);
-        const endDate = new Date(today);
-        endDate.setDate(today.getDate() + configManager.config.daysAfter);
-        return { startDate, endDate };
-    }
-
-    async function fetchAllEntries(
-        user: User,
-        startDate: Date,
-        endDate: Date,
-        t: TFunction,
-        type?: "class" | "room" | "teacher" | "subject",
-        id?: string,
-    ): Promise<Lesson[]> {
-        const [lessons, holidays] = await Promise.all([
-            fetchTimetable(user, startDate, endDate, type, id).catch((err) => {
-                if (err?.code === 404 && err?.reason === "empty_range") {
-                    return [] as Lesson[];
-                }
-                throw err;
-            }),
-            fetchHolidays(user, startDate, endDate),
-        ]);
-
-        const breaks = generateBreakLessons(
-            startDate,
-            endDate,
-            holidays,
-            t("calendar.break"),
-        );
-
-        return [...lessons, ...holidays, ...breaks];
-    }
-
-    app.get("/timetable/:name", accessHandler, async (req, res) => {
-        try {
-            const user = configManager.config.users.find(
-                (u: User) =>
-                    u.friendlyName.toLowerCase() ===
-                    normalizeParam(req.params.name),
-            );
-
-            if (user?.language && !req.query.lang) {
-                await req.i18n.changeLanguage(user.language);
-            }
-
-            if (!user)
-                return res.status(404).send(req.t("errors.user_not_found"));
-
-            const cancelledDisplay = resolveCancelledDisplay(
-                req.query.cancelledDisplay,
-                user.cancelledDisplay,
-            );
-            const subjectsKey = `${normalizeSubjects(user.subjectsWhitelist).join(",")}|${normalizeSubjects(user.subjectsBlacklist).join(",")}`;
-            const cacheKey = `${user.username}:${req.i18n.language}:${cancelledDisplay}:${subjectsKey}`;
-            const cacheEntry = icsCache.get(cacheKey);
-            if (cacheEntry) {
-                return sendIcs(res, user.friendlyName, cacheEntry.ics);
-            }
-
-            const { startDate, endDate } = getDateRange();
-
-            const entries = await fetchAllEntries(
-                user,
-                startDate,
-                endDate,
-                req.t,
-            );
-            if (entries.length === 0) {
-                return res.status(404).send(req.t("errors.no_timetable"));
-            }
-
-            const ics = lessonsToIcs(
-                entries,
-                configManager.config.timezone || "Europe/Berlin",
-                user.friendlyName,
-                req.t,
-                {
-                    cancelledDisplay,
-                    subjectTitles: user.subjectTitles,
-                    subjectColors: user.subjectColors,
-                    ownClassName: user.username,
-                },
-            );
-
-            icsCache.set(cacheKey, ics);
-
-            return sendIcs(res, user.friendlyName, ics);
-        } catch (err: any) {
-            if (err.code === 404) {
-                return res.status(404).send(err.message);
-            }
-            if (err.code === 400) {
-                return res.status(400).send(err.message);
-            }
-            console.error(err);
-            res.status(500).send(req.t("errors.fetch_error"));
-        }
-    });
-
-    app.get("/timetable/:name/:type{/:id}", accessHandler, async (req, res) => {
-        try {
-            const name = normalizeParam(req.params.name);
-            const rawType = normalizeParam(req.params.type);
-            const rawId = normalizeParam(req.params.id);
-
-            const user = configManager.config.users.find(
-                (u: User) => u.friendlyName.toLowerCase() === name,
-            );
-
-            if (user?.language && !req.query.lang) {
-                await req.i18n.changeLanguage(user.language);
-            }
-
-            if (!user)
-                return res.status(404).send(req.t("errors.user_not_found"));
-
-            const cancelledDisplay = resolveCancelledDisplay(
-                req.query.cancelledDisplay,
-                user.cancelledDisplay,
-            );
-
-            const { startDate, endDate } = getDateRange();
-
-            if (rawType === "exams" || rawType === "homework") {
-                const cacheKey = `${user.username}:${rawType}:${req.i18n.language}:${cancelledDisplay}`;
-                const cacheEntry = icsCache.get(cacheKey);
-                if (cacheEntry) {
-                    return sendIcs(res, `${name}-${rawType}`, cacheEntry.ics);
-                }
-
-                const entries =
-                    rawType === "exams"
-                        ? await fetchExams(user, startDate, endDate)
-                        : await fetchHomework(user, startDate, endDate);
-
-                const ics = lessonsToIcs(
-                    entries,
-                    configManager.config.timezone || "Europe/Berlin",
-                    `${user.friendlyName} - ${rawType}`,
-                    req.t,
-                    {
-                        cancelledDisplay,
-                        subjectTitles: user.subjectTitles,
-                        subjectColors: user.subjectColors,
-                        ownClassName: user.username,
-                    },
-                );
-
-                icsCache.set(cacheKey, ics);
-
-                return sendIcs(res, `${name}-${rawType}`, ics);
-            }
-
-            const type = ["class", "room", "teacher", "subject"].includes(
-                rawType,
-            )
-                ? (rawType as "class" | "room" | "teacher" | "subject")
-                : undefined;
-
-            const id = rawId || undefined;
-
-            const cacheKey = `${user.username}:${type || "own"}:${id || ""}:${req.i18n.language}:${cancelledDisplay}`;
-            const cacheEntry = icsCache.get(cacheKey);
-            if (cacheEntry) {
-                return sendIcs(res, `${name}-${type || "own"}`, cacheEntry.ics);
-            }
-
-            console.log(
-                `Fetching timetable for ${user.friendlyName}, type=${type}, id=${id}`,
-            );
-
-            const entries = await fetchAllEntries(
-                user,
-                startDate,
-                endDate,
-                req.t,
-                type,
-                id,
-            );
-
-            console.log(`Fetched ${entries.length} entries`);
-
-            if (entries.length === 0) {
-                return res.status(404).send(req.t("errors.no_timetable"));
-            }
-
-            const ics = lessonsToIcs(
-                entries,
-                configManager.config.timezone || "Europe/Berlin",
-                `${user.friendlyName} - ${type || "own"} ${id || ""}`,
-                req.t,
-                {
-                    cancelledDisplay,
-                    subjectTitles: user.subjectTitles,
-                    subjectColors: user.subjectColors,
-                    ownClassName: user.username,
-                },
-            );
-
-            icsCache.set(cacheKey, ics);
-
-            return sendIcs(
-                res,
-                `${name}-${type || "own"}-${id?.toLowerCase() || ""}`,
-                ics,
-            );
-        } catch (err: any) {
-            if (err.code === 404) {
-                return res.status(404).send(err.message);
-            }
-            if (err.code === 400) {
-                return res.status(400).send(err.message);
-            }
-            console.error(err);
-            res.status(500).send(req.t("errors.fetch_error"));
-        }
-    });
-
-    const PORT = 7464;
-    app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+  const intervalSeconds = configManager.config.syncIntervalSeconds ?? 300;
+  console.log(`Starting Google Calendar sync every ${intervalSeconds}s`);
+  await syncAll();
+  setInterval(syncAll, intervalSeconds * 1000);
 }
 
 main();

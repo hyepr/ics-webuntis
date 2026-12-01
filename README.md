@@ -1,62 +1,58 @@
 # ICS-WebUntis
 
-ICS-WebUntis is a lightweight service that exports timetables from [WebUntis](https://www.untis.at/) as iCal/ ICS calendar feeds.
+ICS-WebUntis syncs your [WebUntis](https://www.untis.at/) timetable directly into your own Google Calendar, using the native Google Calendar API (OAuth) - not an ICS/"From URL" subscription.
 
-It is designed for reliability, minimal resource usage, and straightforward deployment via Docker.
+It runs as a small background service: every few minutes it fetches your timetable, holidays, exams and homework from WebUntis, and creates/updates/deletes matching events on a dedicated Google Calendar in your account, with a distinct color per subject.
+
+## Why not a subscribed ICS feed?
+
+That's how this project used to work, and it has one Google Calendar limitation that can't be worked around: Google ignores the ICS `COLOR` property entirely for calendars added "From URL" - you can only pick one color for the whole subscribed calendar, never per subject. Writing events directly via the Calendar API has no such limitation, and also makes cancelled lessons, substitutions and other changes show up as actual updates to the same event instead of a brand new entry every refresh.
 
 ## Features
 
-- Fetch timetables directly from WebUntis
-- Expose an iCal calendar endpoint for integration with any calendar client
-- Built-in caching to reduce load on WebUntis
+- Syncs your WebUntis timetable straight into a dedicated Google Calendar (created automatically)
+- A distinct color per subject via Google Calendar [Labels](https://developers.google.com/workspace/calendar/api/guides/labels) (any hex color, not limited to the old 11-color palette)
+- Cancelled lessons stay visible with a real, client-independent strikethrough title instead of disappearing
+- Idempotent, incremental sync: only changed lessons cause an API write, nothing is torn down and rebuilt each run
+- Holidays, exams and homework included alongside lessons
+- Includes substitution text, lesson info notes, and other WebUntis fields in the event description
+- Multiple users supported, each with their own Google account and dedicated calendar
+- Optional per-user subject whitelist/blacklist, custom titles and colors
+- German and English translations for description labels
 - Single-container deployment with Docker
-- Strictly validated configuration
-- Multiple Users supported
-- Fetch timetables for specific classes, rooms, teachers, or subjects by name or numeric ID
-- Multiple language support with automatic detection and user-specific language settings (currently supports English and German)
-- Configurable handling of cancelled lessons, with a clean "❌" title marker
-- Optional per-user inclusion of school holidays
-- Optional per-user access token protection
-- Optional per-user subject whitelist/blacklist to control which lessons show up in the personal timetable
-- Optional per-user, per-subject custom event titles
-- Optional per-user, per-subject event colors (client support varies, see [Colors](#colors))
 
-## Quick Start
+## Setup
 
-### Run with Docker Compose
+### 1. Google Cloud project (one-time, in your browser)
 
-```yaml
-services:
-    webuntis-timetable:
-        image: nlion/ics-webuntis:latest
-        container_name: webuntis-timetable
-        environment:
-            - NODE_ENV=production
-            - PORT=7464
-            - CONFIG_FILE=/app/config.json
-        volumes:
-            - ./dev-config.json:/app/config.json:ro
-        ports:
-            - "7464:7464"
-        restart: unless-stopped
+1. Go to [console.cloud.google.com](https://console.cloud.google.com/) and create a new project.
+2. Enable the **Google Calendar API** (APIs & Services -> Library -> search "Google Calendar API" -> Enable).
+3. Go to **APIs & Services -> OAuth consent screen**. Under "User type", choose **Personal**. This is the key setting: a Personal-mode app never needs Google's app verification review, never shows an "unverified app" warning, and has no 7-day refresh-token expiry - but it is permanently locked to the single Google account that created it, which is exactly what you want for your own calendar. (Google docs: [Manage app audience](https://support.google.com/cloud/answer/15549945))
+4. Go to **APIs & Services -> Credentials -> Create Credentials -> OAuth client ID**. Choose application type **Desktop app**. Download the resulting JSON file and save it as `google-credentials.json` in the project root (or point `GOOGLE_CREDENTIALS_FILE` at wherever you put it). Never commit this file - it's already in `.gitignore`.
+
+### 2. Authorize (one-time, per configured user, on your own machine)
+
+Run this **on your own computer**, not on the server - it briefly opens a local web server on `http://localhost` to receive the OAuth redirect, which only works if the browser completing the login runs on the same machine.
+
+```bash
+npm install
+npm run google:auth -- <friendlyName>
 ```
 
-Start it with 'docker-compose up'
+Open the printed URL, log in with the Google account you used in step 1, and approve access. This saves a token file to `google-tokens/<friendlyName>.json`. Copy that file (and the whole `google-tokens/` folder) to the server before deploying - see `docker-compose.yml`, which mounts it as a volume.
 
-This will fail without a 'config.json'
+Repeat for every user in your `config.json`.
 
-## Configuration
+### 3. Config file
 
-The service requires a JSON configuration file.
-
-`config.json` example
+`config.json` example:
 
 ```json
 {
     "daysBefore": 7,
     "daysAfter": 14,
-    "cacheDuration": 300,
     "timezone": "Europe/Berlin",
+    "syncIntervalSeconds": 300,
     "users": [
         {
             "school": "myschool",
@@ -64,184 +60,61 @@ The service requires a JSON configuration file.
             "password": "secret",
             "baseurl": "https://mese.webuntis.com/",
             "friendlyName": "student1",
-            "subjectsWhitelist": [
-                "2b3",
-                "2D1",
-                "2M1",
-                "2ku2",
-                "2WR6",
-                "2e2",
-                "2smw3",
-                "2ph1",
-                "2g1",
-                "2eth2",
-                "2W_WR9"
-            ],
+            "subjectsWhitelist": ["2b3", "2D1", "2M1"],
             "subjectsBlacklist": [],
-            "language": "en",
-            "cancelledDisplay": "mark",
+            "language": "de",
             "showHolidays": true,
-            "accessToken": "my-secret-token",
+            "accessToken": "a-long-random-token-unrelated-to-your-webuntis-password",
+            "googleCalendarName": "WebUntis",
             "subjectTitles": {
-                "2ku1": "Art",
-                "2WR6": "Economics"
+                "2ku1": "Kunst",
+                "2WR6": "Wirtschaft und Recht"
             },
             "subjectColors": {
                 "2ku1": "coral",
-                "2WR6": "darkblue"
+                "2WR6": "#00008b"
             }
         }
     ]
 }
 ```
 
-| Option                        | Type    | Default          | Required | Description                                                                                                                                                                                                   |
-| :----------------------------- | :------ | :--------------- | :------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `daysBefore`                   | integer | `7`             | No       | Number of days in the past to fetch timetable entries for.                                                                                                                                                    |
-| `daysAfter`                    | integer | `14`            | No       | Number of days in the future to fetch timetable entries for.                                                                                                                                                  |
-| `cacheDuration`                | integer | `300`           | No       | Cache duration in seconds (5 minutes by default). Prevents excessive requests to WebUntis.                                                                                                                    |
-| `timezone`                     | string  | `Europe/Berlin` | No       | IANA timezone name used to tag the generated iCal calendar (e.g., `Europe/Berlin`, `Europe/Vienna`).                                                                                                          |
-| `users`                        | array   | `[]`            | Yes      | List of user objects for connecting to WebUntis.                                                                                                                                                              |
-| `users[].school`               | string  | -               | Yes      | The school name as used in WebUntis.                                                                                                                                                                          |
-| `users[].username`             | string  | -               | Yes      | The user account name.                                                                                                                                                                                        |
-| `users[].password`             | string  | -               | Yes      | The user account password.                                                                                                                                                                                    |
-| `users[].baseurl`              | string  | -               | Yes      | The base URL of your WebUntis instance (e.g., `https://mese.webuntis.com/`).                                                                                                                                  |
-| `users[].friendlyName`         | string  | -               | Yes      | A unique local identifier for this user, used in the iCal/ ICS Endpoint.                                                                                                                                      |
-| `users[].subjectsWhitelist`    | array   | all subjects    | No       | Optional list of WebUntis subject identifiers (e.g. `2b3`) used to filter the personal timetable endpoint (`/timetable/:name`) - if non-empty, only lessons with a matching subject are included. Matching is case-insensitive and ignores leading/trailing whitespace. |
-| `users[].subjectsBlacklist`    | array   | none            | No       | Optional list of WebUntis subject identifiers to always exclude from the personal timetable endpoint, even if also present in `subjectsWhitelist`.                                                           |
-| `users[].language`             | string  | `en`            | No       | Preferred language for the user (supported values: `en`, `de`).                                                                                                                                               |
-| `users[].cancelledDisplay`     | string  | `show`          | No       | How to handle cancelled lessons. Options: `hide` (exclude them entirely), `mark` (include them but marked as CANCELLED), `show` (include them and clients decide on how to handle the ICS `STATUS` property). |
-| `users[].showHolidays`         | boolean | `true`          | No       | Whether school holidays are included as all-day entries in this user's calendar feed. Set to `false` to omit them.                                                                                            |
-| `users[].accessToken`          | string  | -               | No       | Optional access token(s) required to access this user's timetable.                                                                                                                                            |
-| `users[].subjectTitles`        | object  | -               | No       | Maps WebUntis subject identifiers (e.g. `2ku1`) to a custom event title used in place of the raw subject code. Matching is case-insensitive and ignores leading/trailing whitespace.                          |
-| `users[].subjectColors`        | object  | -               | No       | Maps WebUntis subject identifiers to a CSS3 color name (e.g. `coral`, `darkblue`) applied to matching events via the ICS `COLOR` property. See [Colors](#colors) for client support.                          |
+| Option                        | Type    | Default              | Required | Description                                                                                                                                                                                                   |
+| :----------------------------- | :------ | :-------------------- | :------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `daysBefore`                   | integer | `7`                  | No       | Number of days in the past to sync.                                                                                                                                                                           |
+| `daysAfter`                    | integer | `14`                 | No       | Number of days in the future to sync.                                                                                                                                                                         |
+| `timezone`                     | string  | `Europe/Berlin`      | No       | IANA timezone name used for all synced events.                                                                                                                                                                |
+| `syncIntervalSeconds`          | integer | `300`                | No       | How often to re-sync every user's calendar.                                                                                                                                                                   |
+| `users`                        | array   | `[]`                 | Yes      | List of user objects.                                                                                                                                                                                         |
+| `users[].school`               | string  | -                    | Yes      | The school name as used in WebUntis.                                                                                                                                                                          |
+| `users[].username`             | string  | -                    | Yes      | The user account name.                                                                                                                                                                                        |
+| `users[].password`             | string  | -                    | Yes      | The user account password. **Use a password unrelated to `accessToken` below.**                                                                                                                              |
+| `users[].baseurl`              | string  | -                    | Yes      | The base URL of your WebUntis instance (e.g., `https://mese.webuntis.com/`).                                                                                                                                  |
+| `users[].friendlyName`         | string  | -                    | Yes      | A unique local identifier for this user, also used as the authorized Google identity's key (`google-tokens/<friendlyName>.json`) and the manual sync trigger (`/sync/<friendlyName>`).                       |
+| `users[].subjectsWhitelist`    | array   | all subjects         | No       | Optional list of WebUntis subject identifiers (e.g. `2b3`) - if non-empty, only matching lessons are synced. Case-insensitive, trims whitespace.                                                             |
+| `users[].subjectsBlacklist`    | array   | none                 | No       | Optional list of WebUntis subject identifiers to always exclude, even if also whitelisted.                                                                                                                   |
+| `users[].language`             | string  | `de`                 | No       | Language for the event description labels (`en` or `de`).                                                                                                                                                    |
+| `users[].showHolidays`         | boolean | `true`               | No       | Whether school holidays are synced as all-day events.                                                                                                                                                         |
+| `users[].accessToken`          | string  | -                    | No       | Token required to call `/sync/<friendlyName>` manually. **Generate a separate random value, e.g. `openssl rand -hex 24` - do not reuse your WebUntis password.**                                              |
+| `users[].googleCalendarName`   | string  | `WebUntis - <name>`  | No       | Name of the dedicated Google Calendar to sync into. Created automatically if it doesn't exist yet.                                                                                                            |
+| `users[].subjectTitles`        | object  | -                    | No       | Maps a WebUntis subject identifier to a custom, human-readable event title.                                                                                                                                   |
+| `users[].subjectColors`        | object  | -                    | No       | Maps a WebUntis subject identifier to a color for that subject's Google Calendar Label - either a `"#rrggbb"` hex value or one of a handful of CSS3 names (`coral`, `darkblue`, `green`, ... see `src/google/colors.ts`). |
 
-## Usage
+**Finding your subject identifiers:** request a manual sync once (see below) and check an event's description in Google Calendar - it includes a `Fach: ...` / `Subject: ...` line with the exact WebUntis code, or run `npm run dump:timetable -- <friendlyName>` to see the raw data.
 
-### Personal timetable
+### 4. Run
 
-```text
-http://<host>:7464/timetable/friendlyName
+```bash
+docker compose up -d
 ```
 
-`<friendlyName>` is the one specified in the user configuration
+The service runs an initial sync immediately, then repeats every `syncIntervalSeconds`. A `GET /health` endpoint is available for container health checks, and `GET /sync/<friendlyName>?access_token=...` triggers an immediate manual sync for one user (useful right after changing a config value you want to see reflected right away).
 
-Returns the personal timetable as an iCal/ ICS feed
+## Cancelled lessons
 
-If `subjectsWhitelist` is configured for a user, only lessons whose WebUntis subject identifier matches one of those values are included in `/timetable/:name`. If `subjectsBlacklist` is configured, lessons matching one of those values are always excluded, even if also present in `subjectsWhitelist`. Matching is case-insensitive and ignores leading/trailing whitespace.
+Cancelled lessons are kept visible on the calendar rather than deleted, with the title prefixed by "❌" and struck through using a real strikethrough character (`U+0336`), not a client-specific status flag - so it renders correctly in Google Calendar's own UI as well as on mobile.
 
-If both `subjectsWhitelist` and `subjectsBlacklist` are omitted or empty, the existing behavior is preserved and all personal timetable lessons are included.
-
-**Finding your subject identifiers:** WebUntis subject identifiers (e.g. `2b3`, `2WR6`) are not the same as class names shown elsewhere in WebUntis - they're the codes attached to each lesson's subject (`su`). Request `/timetable/:name` once and check the individual lesson descriptions in the resulting feed (each event's description includes a `Subject: ...` line) to see the exact identifiers your account uses.
-
-Example user configuration with subject filtering:
-
-```json
-{
-    "friendlyName": "me",
-    "subjectsWhitelist": ["2b3", "2D1", "2M1", "2ku2", "2WR6", "2e2", "2smw3", "2ph1", "2g1", "2eth2", "2W_WR9"],
-    "subjectsBlacklist": []
-}
-```
-
-If an access token is configured, append ?access_token=my-secret:
-
-```text
-http://<host>:7464/timetable/friendlyName?access_token=my-secret
-```
-
-### Specific element timetable (class, room, teacher, subject)
-
-`<type>`: `"class"`, `"room"`, `"teacher"`, or `"subject"`
-
-`<id>` Either the numeric ID or the name of the element (the service will resolve the name automatically)
-
-Example URLs:
-
-`http://localhost:7464/timetable/student1/class/10.3`
-
-`http://localhost:7464/timetable/student1/room/24`
-
-`http://localhost:7464/timetable/student1/teacher/MrSmith?lang=de`
-
-Replace `student1` with the friendly name of your user, and `class/10.3` with the desired type and ID.
-
-If the ID cannot be resolved, the service will attempt to use it as a numeric ID.
-
-### Exams and homework feeds
-
-```text
-http://<host>:7464/timetable/friendlyName/exams
-http://<host>:7464/timetable/friendlyName/homework
-```
-
-Returns upcoming exams or homework (within the configured `daysBefore`/`daysAfter` range) as a separate iCal/ ICS feed. Unlike the personal and element timetable endpoints, they do not accept a `<id>` (class/room/teacher/subject) segment.
-
-### Different languages
-
-The service supports multiple languages and will attempt to detect the preferred language for each request. The detection order is as follows:
-
-1. Query parameter `lang` (e.g., `?lang=en`)
-2. User-specific language setting from the configuration file
-3. `Accepted-Language` header from the request (your browser or calendar client should set this automatically based on your system settings)
-
-### Cancelled lessons display
-
-The `cancelledDisplay` option in the user configuration allows you to control how cancelled lessons are handled in the generated iCal/ ICS feed:
-
-- `hide`: Cancelled lessons will be completely excluded from the feed.
-- `show`: Cancelled lessons will be included and marked with `STATUS:CANCELLED`, allowing calendar clients to display them differently (e.g., crossed out).
-- `mark`: Same as `show`, but the event title is prefixed with a "❌" marker (e.g., "❌ Math (Smith)"). This makes cancellations visually obvious even in clients such as Google Calendar that don't render `STATUS:CANCELLED` specially for subscribed feeds.
-
-### Holidays
-
-The `showHolidays` option in the user configuration controls whether school holidays are included as all-day entries in the generated feed. It defaults to `true`; set it to `false` for a user if you only want lesson entries in their calendar.
-
-### Custom subject titles
-
-The `subjectTitles` option lets you map a WebUntis subject identifier (as it appears in `subjectsWhitelist`/`subjectsBlacklist`, e.g. `2ku1`) to a custom, human-readable title. When a lesson or exam belongs to a matching subject, its event title uses your custom text instead of the raw WebUntis subject code:
-
-```json
-{
-    "subjectTitles": {
-        "2ku1": "Art",
-        "2WR6": "Economics"
-    }
-}
-```
-
-Matching is case-insensitive and ignores leading/trailing whitespace. The teacher and class suffix (e.g. `(Smith) - (12Q)`) is still appended after your custom title; the description field always keeps the raw WebUntis data for reference.
-
-### Colors
-
-The `subjectColors` option lets you map a WebUntis subject identifier to a color, written into each matching event as the [RFC 7986](https://www.rfc-editor.org/rfc/rfc7986#section-5.9) `COLOR` property (a CSS3 color name, e.g. `coral`, `darkblue`, `#ignored` is not valid — use a named color):
-
-```json
-{
-    "subjectColors": {
-        "2ku1": "coral",
-        "2WR6": "darkblue"
-    }
-}
-```
-
-**Important limitation:** Google Calendar does **not** support per-event colors for calendars added via "From URL" subscription (which is how this feed is normally consumed) — it only lets you pick a single color for the *entire* subscribed calendar in its own UI, and ignores the ICS `COLOR` property entirely. This is a Google Calendar limitation, not something this project can work around.
-
-Per-event `COLOR` is still emitted because some other clients (e.g. Apple Calendar, some Thunderbird/Lightning versions) do honor it. If your primary target is Google Calendar, consider exposing each subject as its own feed (e.g. via the [element timetable endpoints](#specific-element-timetable-class-room-teacher-subject)) and assigning a different color to each subscribed calendar in Google Calendar's UI instead.
-
-### URL parameters
-
-The following query parameters can be used to override the default behavior for a specific request:
-
-- `lang`: Override the detected language for this request (e.g., `?lang=en`)
-- `cancelledDisplay`: Override the cancelled lessons display setting for this request (e.g., `?cancelledDisplay=mark`)
-- `access_token`: Access token (if configured) in format `?access_token=my-secret`
-
-## Contributing
-
-Feel free to contribute at any time! If so either create an issue to discuss your changes first or just open a Pull Request if you prefer.
-
-### Development Setup
+## Development Setup
 
 1. **Clone the repository:**
 
@@ -253,12 +126,28 @@ cd ics-webuntis
 
 2. **Install dependencies:**
 
-```text
+```bash
 npm install
 ```
 
 3. **Run the project locally:**
 
-```text
+```bash
 npm run dev
 ```
+
+4. **Run the test suite:**
+
+```bash
+npm test
+```
+
+5. **Inspect the raw data your school's WebUntis instance returns** (useful when adding support for more fields):
+
+```bash
+npm run dump:timetable -- <friendlyName>
+```
+
+## Contributing
+
+Feel free to contribute at any time! If so either create an issue to discuss your changes first or just open a Pull Request if you prefer.

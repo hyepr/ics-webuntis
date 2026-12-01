@@ -1,41 +1,41 @@
 {
-    "daysBefore": 7,
-    "daysAfter": 14,
-    "cacheDuration": 300,
-    "timezone": "Europe/Berlin",
-    "users": [
-        {
-            "school": "",
-            "username": "",
-            "password": "",
-            "baseurl": "",
-            "friendlyName": "",
-            "subjectsWhitelist": [
-                "2b3",
-                "2D1",
-                "2M1",
-                "2ku2",
-                "2WR6",
-                "2e2",
-                "2smw3",
-                "2ph1",
-                "2g1",
-                "2eth2",
-                "2W_WR9"
-            ],
-            "subjectsBlacklist": [],
-            "language": "en",
-            "cancelledDisplay": "mark",
-            "showHolidays": true,
-            "accessToken": "",
-            "subjectTitles": {
-                "2ku1": "Art",
-                "2WR6": "Economics"
-            },
-            "subjectColors": {
-                "2ku1": "coral",
-                "2WR6": "darkblue"
-            }
-        }
-    ]
+  "daysBefore": 7,
+  "daysAfter": 14,
+  "timezone": "Europe/Berlin",
+  "syncIntervalSeconds": 300,
+  "users": [
+    {
+      "school": "",
+      "username": "",
+      "password": "",
+      "baseurl": "",
+      "friendlyName": "",
+      "subjectsWhitelist": [
+        "2b3",
+        "2D1",
+        "2M1",
+        "2ku2",
+        "2WR6",
+        "2e2",
+        "2smw3",
+        "2ph1",
+        "2g1",
+        "2eth2",
+        "2W_WR9"
+      ],
+      "subjectsBlacklist": [],
+      "language": "de",
+      "showHolidays": true,
+      "accessToken": "",
+      "googleCalendarName": "WebUntis",
+      "subjectTitles": {
+        "2ku1": "Kunst",
+        "2WR6": "Wirtschaft und Recht"
+      },
+      "subjectColors": {
+        "2ku1": "coral",
+        "2WR6": "#00008b"
+      }
+    }
+  ]
 }
