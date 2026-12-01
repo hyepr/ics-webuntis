@@ -140,9 +140,14 @@ export async function syncUserCalendar(
   }
 
   // Each write targets a different event id, so they're independent and safe to
-  // run concurrently - batched rather than all at once, to stay well clear of
-  // the Calendar API's per-user write quota on a first sync with many entries.
-  await runBatched(writes, 15);
+  // run concurrently - batched rather than all at once (and each wrapped with
+  // a retry), to stay clear of the Calendar API's write-burst rate limit,
+  // which a first sync with many new events can hit even at moderate
+  // concurrency.
+  await runBatched(
+    writes.map((write) => () => withRateLimitRetry(write)),
+    5,
+  );
 
   return { friendlyName: user.friendlyName, calendarId, inserted, updated, deleted, unchanged };
 }
@@ -150,5 +155,35 @@ export async function syncUserCalendar(
 async function runBatched(tasks: Array<() => Promise<void>>, batchSize: number): Promise<void> {
   for (let i = 0; i < tasks.length; i += batchSize) {
     await Promise.all(tasks.slice(i, i + batchSize).map((task) => task()));
+  }
+}
+
+function isRateLimitError(err: any): boolean {
+  const status = err?.response?.status ?? err?.code;
+  const reason = err?.response?.data?.error?.errors?.[0]?.reason;
+  return (
+    status === 429 ||
+    status === 403 ||
+    reason === "rateLimitExceeded" ||
+    reason === "userRateLimitExceeded" ||
+    /rate limit/i.test(err?.message ?? "")
+  );
+}
+
+/*
+ * The Calendar API's write-burst limit isn't publicly documented and can be
+ * hit transiently on a sync with many changes even at modest concurrency -
+ * retry with backoff instead of failing the whole sync over it.
+ */
+async function withRateLimitRetry(task: () => Promise<void>, maxAttempts = 4): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await task();
+      return;
+    } catch (err) {
+      if (attempt >= maxAttempts || !isRateLimitError(err)) throw err;
+      const delayMs = 500 * 2 ** (attempt - 1);
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
   }
 }
