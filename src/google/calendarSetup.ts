@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { calendar_v3, google } from "googleapis";
 import type { OAuth2Client } from "google-auth-library";
 import { getCachedCalendarId, setCachedCalendarId } from "./auth";
@@ -66,12 +67,13 @@ export async function ensureSubjectLabels(
   const current = await cal.calendars.get({ calendarId });
   const existingLabels = current.data.labelProperties?.eventLabels ?? [];
 
+  // Google requires label ids to be UUIDs, so subjects are identified by
+  // `name` instead (Google's own built-in labels have no `name`, so they
+  // never collide with a subject lookup here).
   const labelIdBySubject: Record<string, string> = {};
-  const byId = new Map(existingLabels.map((l) => [l.id, l]));
-
   for (const label of existingLabels) {
-    if (label.id?.startsWith("subj-")) {
-      labelIdBySubject[label.id.slice("subj-".length)] = label.id!;
+    if (label.name && label.id) {
+      labelIdBySubject[label.name.trim().toLowerCase()] = label.id;
     }
   }
 
@@ -83,9 +85,7 @@ export async function ensureSubjectLabels(
     const hex = resolveColorHex(color);
     if (!hex) continue;
 
-    const labelId = `subj-${normalized}`;
-    if (byId.has(labelId)) continue; // defensive, shouldn't happen
-
+    const labelId = crypto.randomUUID();
     newLabels.push({ id: labelId, name: subject, backgroundColor: hex });
     labelIdBySubject[normalized] = labelId;
   }
