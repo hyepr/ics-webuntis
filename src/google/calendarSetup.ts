@@ -92,7 +92,10 @@ export async function ensureSubjectLabels(
 
   if (newLabels.length === 0) return labelIdBySubject;
 
-  await cal.calendars.update({
+  // calendars.update is a full PUT and requires the whole Calendar resource
+  // (including the required `summary` field); calendars.patch applies only
+  // the fields given, which is what a labelProperties-only change needs.
+  await cal.calendars.patch({
     calendarId,
     requestBody: {
       labelProperties: {
