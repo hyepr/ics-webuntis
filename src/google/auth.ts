@@ -60,9 +60,25 @@ function readStoredToken(friendlyName: string): StoredToken | undefined {
   return JSON.parse(fs.readFileSync(file, "utf8"));
 }
 
+/*
+ * Best-effort: some deployment targets (e.g. Render's Secret Files) mount this
+ * directory read-only, or don't persist runtime writes across restarts/redeploys
+ * at all. That's fine - the stored refresh_token alone is enough for
+ * google-auth-library to mint a fresh access token on every run, this write is
+ * only a minor optimization (and a way to pick up a rotated refresh_token, the
+ * rare case where Google reissues one), never load-bearing. Swallow failures
+ * instead of crashing the sync loop over a non-essential disk write.
+ */
 export function writeStoredToken(friendlyName: string, data: StoredToken): void {
-  fs.mkdirSync(TOKENS_DIR, { recursive: true });
-  fs.writeFileSync(tokenPath(friendlyName), JSON.stringify(data, null, 2));
+  try {
+    fs.mkdirSync(TOKENS_DIR, { recursive: true });
+    fs.writeFileSync(tokenPath(friendlyName), JSON.stringify(data, null, 2));
+  } catch (err) {
+    console.warn(
+      `[google] Could not persist token/calendar cache for "${friendlyName}" to ${tokenPath(friendlyName)} (read-only storage?), continuing without it:`,
+      err,
+    );
+  }
 }
 
 export function createOAuthClient(): OAuth2Client {

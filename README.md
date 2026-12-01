@@ -49,56 +49,56 @@ Repeat for every user in your `config.json`.
 
 ```json
 {
-    "daysBefore": 7,
-    "daysAfter": 14,
-    "timezone": "Europe/Berlin",
-    "syncIntervalSeconds": 300,
-    "users": [
-        {
-            "school": "myschool",
-            "username": "student1",
-            "password": "secret",
-            "baseurl": "https://mese.webuntis.com/",
-            "friendlyName": "student1",
-            "subjectsWhitelist": ["2b3", "2D1", "2M1"],
-            "subjectsBlacklist": [],
-            "language": "de",
-            "showHolidays": true,
-            "accessToken": "a-long-random-token-unrelated-to-your-webuntis-password",
-            "googleCalendarName": "WebUntis",
-            "subjectTitles": {
-                "2ku1": "Kunst",
-                "2WR6": "Wirtschaft und Recht"
-            },
-            "subjectColors": {
-                "2ku1": "coral",
-                "2WR6": "#00008b"
-            }
-        }
-    ]
+  "daysBefore": 7,
+  "daysAfter": 14,
+  "timezone": "Europe/Berlin",
+  "syncIntervalSeconds": 300,
+  "users": [
+    {
+      "school": "myschool",
+      "username": "student1",
+      "password": "secret",
+      "baseurl": "https://mese.webuntis.com/",
+      "friendlyName": "student1",
+      "subjectsWhitelist": ["2b3", "2D1", "2M1"],
+      "subjectsBlacklist": [],
+      "language": "de",
+      "showHolidays": true,
+      "accessToken": "a-long-random-token-unrelated-to-your-webuntis-password",
+      "googleCalendarName": "WebUntis",
+      "subjectTitles": {
+        "2ku1": "Kunst",
+        "2WR6": "Wirtschaft und Recht"
+      },
+      "subjectColors": {
+        "2ku1": "coral",
+        "2WR6": "#00008b"
+      }
+    }
+  ]
 }
 ```
 
-| Option                        | Type    | Default              | Required | Description                                                                                                                                                                                                   |
-| :----------------------------- | :------ | :-------------------- | :------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `daysBefore`                   | integer | `7`                  | No       | Number of days in the past to sync.                                                                                                                                                                           |
-| `daysAfter`                    | integer | `14`                 | No       | Number of days in the future to sync.                                                                                                                                                                         |
-| `timezone`                     | string  | `Europe/Berlin`      | No       | IANA timezone name used for all synced events.                                                                                                                                                                |
-| `syncIntervalSeconds`          | integer | `300`                | No       | How often to re-sync every user's calendar.                                                                                                                                                                   |
-| `users`                        | array   | `[]`                 | Yes      | List of user objects.                                                                                                                                                                                         |
-| `users[].school`               | string  | -                    | Yes      | The school name as used in WebUntis.                                                                                                                                                                          |
-| `users[].username`             | string  | -                    | Yes      | The user account name.                                                                                                                                                                                        |
-| `users[].password`             | string  | -                    | Yes      | The user account password. **Use a password unrelated to `accessToken` below.**                                                                                                                              |
-| `users[].baseurl`              | string  | -                    | Yes      | The base URL of your WebUntis instance (e.g., `https://mese.webuntis.com/`).                                                                                                                                  |
-| `users[].friendlyName`         | string  | -                    | Yes      | A unique local identifier for this user, also used as the authorized Google identity's key (`google-tokens/<friendlyName>.json`) and the manual sync trigger (`/sync/<friendlyName>`).                       |
-| `users[].subjectsWhitelist`    | array   | all subjects         | No       | Optional list of WebUntis subject identifiers (e.g. `2b3`) - if non-empty, only matching lessons are synced. Case-insensitive, trims whitespace.                                                             |
-| `users[].subjectsBlacklist`    | array   | none                 | No       | Optional list of WebUntis subject identifiers to always exclude, even if also whitelisted.                                                                                                                   |
-| `users[].language`             | string  | `de`                 | No       | Language for the event description labels (`en` or `de`).                                                                                                                                                    |
-| `users[].showHolidays`         | boolean | `true`               | No       | Whether school holidays are synced as all-day events.                                                                                                                                                         |
-| `users[].accessToken`          | string  | -                    | No       | Token required to call `/sync/<friendlyName>` manually. **Generate a separate random value, e.g. `openssl rand -hex 24` - do not reuse your WebUntis password.**                                              |
-| `users[].googleCalendarName`   | string  | `WebUntis - <name>`  | No       | Name of the dedicated Google Calendar to sync into. Created automatically if it doesn't exist yet.                                                                                                            |
-| `users[].subjectTitles`        | object  | -                    | No       | Maps a WebUntis subject identifier to a custom, human-readable event title.                                                                                                                                   |
-| `users[].subjectColors`        | object  | -                    | No       | Maps a WebUntis subject identifier to a color for that subject's Google Calendar Label - either a `"#rrggbb"` hex value or one of a handful of CSS3 names (`coral`, `darkblue`, `green`, ... see `src/google/colors.ts`). |
+| Option                       | Type    | Default             | Required | Description                                                                                                                                                                                                               |
+| :--------------------------- | :------ | :------------------ | :------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `daysBefore`                 | integer | `7`                 | No       | Number of days in the past to sync.                                                                                                                                                                                       |
+| `daysAfter`                  | integer | `14`                | No       | Number of days in the future to sync.                                                                                                                                                                                     |
+| `timezone`                   | string  | `Europe/Berlin`     | No       | IANA timezone name used for all synced events.                                                                                                                                                                            |
+| `syncIntervalSeconds`        | integer | `300`               | No       | How often to re-sync every user's calendar.                                                                                                                                                                               |
+| `users`                      | array   | `[]`                | Yes      | List of user objects.                                                                                                                                                                                                     |
+| `users[].school`             | string  | -                   | Yes      | The school name as used in WebUntis.                                                                                                                                                                                      |
+| `users[].username`           | string  | -                   | Yes      | The user account name.                                                                                                                                                                                                    |
+| `users[].password`           | string  | -                   | Yes      | The user account password. **Use a password unrelated to `accessToken` below.**                                                                                                                                           |
+| `users[].baseurl`            | string  | -                   | Yes      | The base URL of your WebUntis instance (e.g., `https://mese.webuntis.com/`).                                                                                                                                              |
+| `users[].friendlyName`       | string  | -                   | Yes      | A unique local identifier for this user, also used as the authorized Google identity's key (`google-tokens/<friendlyName>.json`) and the manual sync trigger (`/sync/<friendlyName>`).                                    |
+| `users[].subjectsWhitelist`  | array   | all subjects        | No       | Optional list of WebUntis subject identifiers (e.g. `2b3`) - if non-empty, only matching lessons are synced. Case-insensitive, trims whitespace.                                                                          |
+| `users[].subjectsBlacklist`  | array   | none                | No       | Optional list of WebUntis subject identifiers to always exclude, even if also whitelisted.                                                                                                                                |
+| `users[].language`           | string  | `de`                | No       | Language for the event description labels (`en` or `de`).                                                                                                                                                                 |
+| `users[].showHolidays`       | boolean | `true`              | No       | Whether school holidays are synced as all-day events.                                                                                                                                                                     |
+| `users[].accessToken`        | string  | -                   | No       | Token required to call `/sync/<friendlyName>` manually. **Generate a separate random value, e.g. `openssl rand -hex 24` - do not reuse your WebUntis password.**                                                          |
+| `users[].googleCalendarName` | string  | `WebUntis - <name>` | No       | Name of the dedicated Google Calendar to sync into. Created automatically if it doesn't exist yet.                                                                                                                        |
+| `users[].subjectTitles`      | object  | -                   | No       | Maps a WebUntis subject identifier to a custom, human-readable event title.                                                                                                                                               |
+| `users[].subjectColors`      | object  | -                   | No       | Maps a WebUntis subject identifier to a color for that subject's Google Calendar Label - either a `"#rrggbb"` hex value or one of a handful of CSS3 names (`coral`, `darkblue`, `green`, ... see `src/google/colors.ts`). |
 
 **Finding your subject identifiers:** request a manual sync once (see below) and check an event's description in Google Calendar - it includes a `Fach: ...` / `Subject: ...` line with the exact WebUntis code, or run `npm run dump:timetable -- <friendlyName>` to see the raw data.
 
@@ -109,6 +109,26 @@ docker compose up -d
 ```
 
 The service runs an initial sync immediately, then repeats every `syncIntervalSeconds`. A `GET /health` endpoint is available for container health checks, and `GET /sync/<friendlyName>?access_token=...` triggers an immediate manual sync for one user (useful right after changing a config value you want to see reflected right away).
+
+### Deploying on Render.com (or any read-only-filesystem PaaS)
+
+This repo deploys as a Render Web Service built from the Dockerfile. If you're already using Render's "Secret Files" for `config.json` (showing up as `/etc/secrets/config.json` in the logs), add the Google credentials the same way instead of mounting a Docker volume:
+
+1. Render dashboard -> your service -> Environment -> **Secret Files** -> add one more file named exactly `google-credentials.json`, paste in the OAuth client secret JSON content from step 1 above.
+2. Run `npm run google:auth -- <friendlyName>` locally (step 2 above), then add another Secret File named exactly `<friendlyname>.json` (lowercase, matching your config's `friendlyName`, e.g. `oskar.json`), paste in the content of the generated `google-tokens/<friendlyName>.json`.
+3. Set these environment variables on the service: `GOOGLE_CREDENTIALS_FILE=/etc/secrets/google-credentials.json` and `GOOGLE_TOKENS_DIR=/etc/secrets` (no extra subdirectory - Secret Files are always flat files directly under `/etc/secrets/`, which is exactly where the per-user token file above needs to resolve to: `/etc/secrets/<friendlyname>.json`).
+4. Redeploy. The sync log line should go from `[sync] Skipping <friendlyName>: No Google credentials found...` to `[sync] <friendlyName>: +N ~0 -0 =0`.
+
+Whether Render's Secret Files are writable at runtime isn't documented either way - this app never depends on writing to them (see the comment on `writeStoredToken` in `src/google/auth.ts`): it always has what it needs from the refresh token in the Secret File alone, a failed write there is just logged and ignored, never fatal.
+
+### Adding the synced calendar to your Google Calendar
+
+Nothing to "subscribe" to - the dedicated calendar is created directly in your own Google account (the one you authorized with), so it appears automatically. If it's not visible:
+
+- **Web** (calendar.google.com): left sidebar -> "My calendars" -> find `WebUntis - <friendlyName>` (or your `googleCalendarName`) -> make sure its checkbox is ticked.
+- **Mobile app**: hamburger menu -> scroll to your account's calendar list -> toggle it on, then fully close and reopen the app if it doesn't appear right away.
+
+If it's missing entirely, the first sync likely hasn't succeeded yet - check the service logs for a `[sync] <friendlyName>: +N ...` line (success) vs. a `[sync] Skipping <friendlyName>: ...` or `[sync] Failed for <friendlyName>: ...` line (see "Deploying on Render.com" above for the most common cause).
 
 ## Cancelled lessons
 
