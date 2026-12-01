@@ -1,10 +1,4 @@
-import {
-  WebUntis,
-  Timegrid,
-  Holiday,
-  Exam as UntisExam,
-  Homework as UntisHomework,
-} from "webuntis";
+import { WebUntis, Timegrid, Holiday, Homework as UntisHomework } from "webuntis";
 import { Lesson, User } from "./types";
 import { parseUntisDate, dateToUntisNumber, normalizeSubjects } from "./utils";
 import { mergeLessons } from "./merge";
@@ -243,48 +237,6 @@ export async function fetchHolidays(user: User, startDate: Date, endDate: Date):
       }));
   } catch (error) {
     console.warn(`Failed to fetch holidays for ${user.friendlyName}:`, error);
-    return [];
-  }
-}
-
-export async function fetchExams(user: User, startDate: Date, endDate: Date): Promise<Lesson[]> {
-  const untis = await getUntisSession(user);
-  try {
-    const schoolyear = await untis.getCurrentSchoolyear();
-
-    const clampedStartDate = new Date(
-      Math.max(startDate.getTime(), schoolyear.startDate.getTime()),
-    );
-    const clampedEndDate = new Date(Math.min(endDate.getTime(), schoolyear.endDate.getTime()));
-
-    if (clampedStartDate > clampedEndDate) {
-      console.warn(
-        `Requested exam range for ${user.friendlyName} does not overlap with the current school year`,
-      );
-      return [];
-    }
-
-    const exams: UntisExam[] = await untis.getExamsForRange(clampedStartDate, clampedEndDate);
-
-    return exams.map((e) => ({
-      startTime: e.startTime,
-      endTime: e.endTime,
-      subject: e.subject || "Unknown Subject",
-      teacher: e.teachers?.length ? e.teachers : ["Unknown Teacher"],
-      room: e.rooms?.length ? e.rooms.join(", ") : "Unknown Room",
-      class: e.studentClass?.length ? e.studentClass : ["Unknown Class"],
-      date: parseUntisDate(e.examDate),
-      lstext: [e.examType, e.name, e.text].filter(Boolean).join(": ") || "Exam",
-      status: "confirmed",
-      allDay: false,
-      kind: "exam",
-    }));
-  } catch (error: any) {
-    console.warn(
-      `Failed to fetch exams for ${user.friendlyName}:`,
-      error?.response?.status,
-      error?.response?.data ?? error?.message ?? error,
-    );
     return [];
   }
 }

@@ -64,13 +64,11 @@ function addDays(date: Date, days: number): Date {
 }
 
 /*
- * A visible marker per entry kind, so an exam can never be mistaken for a
- * regular lesson at a glance (the whole point of tracking it separately),
- * and homework/holidays are easy to scan in a day full of lesson blocks.
+ * A visible marker per entry kind, so homework/holidays/breaks are easy to
+ * scan in a day full of lesson blocks.
  */
 const KIND_PREFIX: Record<NonNullable<Lesson["kind"]>, string> = {
   lesson: "",
-  exam: "📝 ",
   homework: "📚 ",
   holiday: "🏖 ",
   break: "☕ ",
@@ -125,10 +123,7 @@ export function buildGoogleEvent(
 
     const subjectName =
       titleOverride ?? (lesson.subject === "Event" ? lesson.lstext : lesson.subject);
-    // Exams carry their actual substance (type/name/text) in lstext, not in the
-    // subject code - fold it into the title, that's the whole point of a 📝 entry
-    const subjectText =
-      kind === "exam" ? `${prefix}${subjectName}: ${lesson.lstext}` : `${prefix}${subjectName}`;
+    const subjectText = `${prefix}${subjectName}`;
 
     const hasTeacherSummary = !!teacherSummary && teacherSummary !== unknownTeacher;
     const hasClassSummary = !!classSummary && classSummary !== unknownClass;

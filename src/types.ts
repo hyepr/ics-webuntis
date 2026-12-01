@@ -48,6 +48,6 @@ export interface Lesson {
   substText?: string;
   bkText?: string;
   bkRemark?: string;
-  /* What kind of entry this is, so it renders distinctly (e.g. an exam must not look like a regular lesson). Defaults to "lesson" */
-  kind?: "lesson" | "exam" | "homework" | "holiday" | "break";
+  /* What kind of entry this is, so it renders distinctly. Defaults to "lesson" */
+  kind?: "lesson" | "homework" | "holiday" | "break";
 }

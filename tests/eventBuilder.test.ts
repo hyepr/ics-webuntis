@@ -109,22 +109,6 @@ describe("buildGoogleEvent", () => {
     expect(requestBody.end).toEqual({ date: "2026-02-04" }); // exclusive end, day after the last day
   });
 
-  it("marks an exam distinctly from a regular lesson and folds its details into the title", () => {
-    const exam = lesson({
-      kind: "exam",
-      subject: "2_m1",
-      lstext: "Schulaufgabe: Integralrechnung",
-    });
-
-    const { requestBody } = buildGoogleEvent(exam, t, baseOptions);
-
-    expect(requestBody.summary).toContain("📝");
-    expect(requestBody.summary).toContain("Schulaufgabe: Integralrechnung");
-    expect(requestBody.summary).not.toBe(
-      buildGoogleEvent(lesson({}), t, baseOptions).requestBody.summary,
-    );
-  });
-
   it("marks homework and holidays distinctly in an all-day title", () => {
     const homework = lesson({
       kind: "homework",

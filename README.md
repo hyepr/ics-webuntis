@@ -2,7 +2,7 @@
 
 ICS-WebUntis syncs your [WebUntis](https://www.untis.at/) timetable directly into your own Google Calendar, using the native Google Calendar API (OAuth) - not an ICS/"From URL" subscription.
 
-It runs as a small background service: every few minutes it fetches your timetable, holidays, exams and homework from WebUntis, and creates/updates/deletes matching events on a dedicated Google Calendar in your account, with a distinct color per subject.
+It runs as a small background service: every few minutes it fetches your timetable, holidays and homework from WebUntis, and creates/updates/deletes matching events on a dedicated Google Calendar in your account, with a distinct color per subject.
 
 ## Why not a subscribed ICS feed?
 
@@ -14,7 +14,7 @@ That's how this project used to work, and it has one Google Calendar limitation 
 - A distinct color per subject via Google Calendar [Labels](https://developers.google.com/workspace/calendar/api/guides/labels) (any hex color, not limited to the old 11-color palette)
 - Cancelled lessons stay visible with a real, client-independent strikethrough title instead of disappearing
 - Idempotent, incremental sync: only changed lessons cause an API write, nothing is torn down and rebuilt each run
-- Holidays, exams and homework included alongside lessons
+- Holidays and homework included alongside lessons
 - Includes substitution text, lesson info notes, and other WebUntis fields in the event description
 - Multiple users supported, each with their own Google account and dedicated calendar
 - Optional per-user subject whitelist/blacklist, custom titles and colors
