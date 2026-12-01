@@ -53,8 +53,10 @@ export async function ensureCalendar(
  * the given calendar (RFC: labelProperties.eventLabels, see
  * https://developers.google.com/workspace/calendar/api/guides/labels).
  * Labels supersede the legacy 11-color colorId and support arbitrary hex
- * colors. Only adds missing labels, never removes or renames existing ones,
- * so manual edits in the Calendar UI are preserved.
+ * colors. Config is the source of truth for a configured subject's color -
+ * an existing label is recolored in place when the config value changes.
+ * Labels with no matching subject in the config (Google's own built-ins, or
+ * ones for a subject no longer configured) are left untouched.
  *
  * Returns a map of normalized subject identifier -> labelId.
  */
@@ -71,26 +73,38 @@ export async function ensureSubjectLabels(
   // `name` instead (Google's own built-in labels have no `name`, so they
   // never collide with a subject lookup here).
   const labelIdBySubject: Record<string, string> = {};
+  const labelByNormalizedName = new Map<string, calendar_v3.Schema$EventLabel>();
   for (const label of existingLabels) {
     if (label.name && label.id) {
-      labelIdBySubject[label.name.trim().toLowerCase()] = label.id;
+      const normalized = label.name.trim().toLowerCase();
+      labelIdBySubject[normalized] = label.id;
+      labelByNormalizedName.set(normalized, label);
     }
   }
 
+  let changed = false;
   const newLabels: calendar_v3.Schema$EventLabel[] = [];
   for (const [subject, color] of Object.entries(subjectColors ?? {})) {
     const normalized = subject.trim().toLowerCase();
-    if (labelIdBySubject[normalized]) continue;
-
     const hex = resolveColorHex(color);
     if (!hex) continue;
+
+    const existingLabel = labelByNormalizedName.get(normalized);
+    if (existingLabel) {
+      if (existingLabel.backgroundColor !== hex) {
+        existingLabel.backgroundColor = hex;
+        changed = true;
+      }
+      continue;
+    }
 
     const labelId = crypto.randomUUID();
     newLabels.push({ id: labelId, name: subject, backgroundColor: hex });
     labelIdBySubject[normalized] = labelId;
+    changed = true;
   }
 
-  if (newLabels.length === 0) return labelIdBySubject;
+  if (!changed) return labelIdBySubject;
 
   // calendars.update is a full PUT and requires the whole Calendar resource
   // (including the required `summary` field); calendars.patch applies only
